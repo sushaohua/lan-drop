@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>LanDrop 局域网快传</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">LD</div>
+        <div>
+          <div class="brand-title">LanDrop</div>
+          <div class="brand-subtitle">局域网极速互传</div>
+        </div>
+      </div>
+
+      <div class="server-pill" id="serverStatusPill">
+        <span class="dot online"></span>
+        <span id="serverAddressText">启动中...</span>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-tab="transfer">
+          <span class="nav-icon">⇄</span>
+          <span>文件互传</span>
+          <span class="badge hidden" id="pendingOffersBadge">0</span>
+        </button>
+        <button class="nav-item" data-tab="clipboard">
+          <span class="nav-icon">📋</span>
+          <span>文本与剪贴板</span>
+        </button>
+        <button class="nav-item" data-tab="history">
+          <span class="nav-icon">🕒</span>
+          <span>传输历史</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <span class="nav-icon">⚙</span>
+          <span>设备与设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="online-summary">
+          <span>在线设备</span>
+          <strong id="onlineCount">0</strong>
+        </div>
+        <button class="btn btn-subtle btn-full" id="btnOpenSaveDir">打开接收目录</button>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- Tab: Transfer -->
+      <section class="tab-panel active" id="tab-transfer">
+        <header class="panel-header">
+          <div>
+            <h1>局域网文件互传</h1>
+            <p class="muted">手机扫描右侧二维码即可配对连接，支持双向批量文件传输与 SHA-256 校验</p>
+          </div>
+          <div class="header-actions">
+            <label class="toggle-inline">
+              <input type="checkbox" id="quickAutoAccept" />
+              <span>自动接收手机文件</span>
+            </label>
+          </div>
+        </header>
+
+        <!-- Pending Incoming Offers -->
+        <div id="incomingOffersContainer" class="offers-stack"></div>
+
+        <div class="transfer-grid">
+          <!-- Left: Send / Drop zone + Active Transfers -->
+          <div class="transfer-main">
+            <div class="card">
+              <div class="card-header">
+                <h2>发送文件到手机</h2>
+                <div class="target-device-bar">
+                  <label for="targetDeviceSelect">目标设备</label>
+                  <select id="targetDeviceSelect"></select>
+                </div>
+              </div>
+
+              <div class="dropzone" id="dropzone">
+                <div class="dropzone-icon">📁</div>
+                <div class="dropzone-title">拖拽文件到此处，或点击选择多个文件</div>
+                <div class="dropzone-sub muted">支持任意格式大文件流式传输，传输完成后自动进行 SHA-256 完整性校验</div>
+                <button class="btn btn-primary" id="btnPickFiles">选择文件发送</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2>实时传输队列</h2>
+                <span class="muted small" id="activeTransferHint">等待传输任务</span>
+              </div>
+              <div id="activeTransfersList" class="transfer-list empty-state">
+                当前没有正在进行的传输
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: QR Pairing Card -->
+          <div class="card qr-card">
+            <div class="card-header">
+              <h2>扫码配对</h2>
+              <button class="btn btn-subtle btn-sm" id="btnRefreshQr">刷新</button>
+            </div>
+            <div class="qr-box">
+              <img id="qrImage" alt="配对二维码" />
+            </div>
+            <div class="qr-meta">
+              <div class="qr-field">
+                <span class="label">本机网卡</span>
+                <select id="networkInterfaceSelect"></select>
+              </div>
+              <div class="qr-field">
+                <span class="label">服务地址</span>
+                <code id="qrEndpointCode">-</code>
+              </div>
+              <div class="qr-field">
+                <span class="label">设备名称</span>
+                <strong id="qrDeviceName">-</strong>
+              </div>
+            </div>
+            <button class="btn btn-subtle btn-full" id="btnCopyPairPayload">复制文本配对码</button>
+            <p class="qr-tip muted small">确保手机和电脑连接在同一 Wi-Fi 或局域网下，在 Android 端点击「扫码配对」即可连接。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab: Clipboard -->
+      <section class="tab-panel" id="tab-clipboard">
+        <header class="panel-header">
+          <div>
+            <h1>文本与剪贴板互传</h1>
+            <p class="muted">在电脑和手机间实时同步文字、链接或验证码，支持一键复制</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-subtle" id="btnSendSystemClipboard">发送当前剪贴板</button>
+            <button class="btn btn-subtle" id="btnClearMessages">清空消息</button>
+          </div>
+        </header>
+
+        <div class="card clipboard-composer">
+          <textarea id="clipboardInput" rows="3" placeholder="输入要发送到手机的文字、链接或代码... (Ctrl/Cmd + Enter 发送)"></textarea>
+          <div class="composer-footer">
+            <span class="muted small" id="clipboardOnlineTip">消息将实时推送给所有在线的已配对手机</span>
+            <button class="btn btn-primary" id="btnSendText">发送文本</button>
+          </div>
+        </div>
+
+        <div class="card messages-card">
+          <div id="messagesList" class="messages-list empty-state">暂无文本消息记录</div>
+        </div>
+      </section>
+
+      <!-- Tab: History -->
+      <section class="tab-panel" id="tab-history">
+        <header class="panel-header">
+          <div>
+            <h1>传输历史记录</h1>
+            <p class="muted">保留每次文件收发状态与 SHA-256 完整性校验摘要</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-subtle" id="btnClearHistory">清空历史</button>
+          </div>
+        </header>
+
+        <div class="card">
+          <div id="historyList" class="history-list empty-state">暂无文件传输记录</div>
+        </div>
+      </section>
+
+      <!-- Tab: Settings & Devices -->
+      <section class="tab-panel" id="tab-settings">
+        <header class="panel-header">
+          <div>
+            <h1>已配对设备与设置</h1>
+            <p class="muted">管理信任的手机设备、保存路径及接收安全策略</p>
+          </div>
+        </header>
+
+        <div class="settings-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2>已配对设备</h2>
+              <span class="muted small" id="pairedDevicesCount">0 台设备</span>
+            </div>
+            <div id="devicesList" class="devices-list empty-state">尚未配对任何手机，请先扫描二维码</div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>常规与接收设置</h2>
+            </div>
+            <div class="settings-form">
+              <div class="form-row">
+                <label for="settingDeviceName">电脑显示名称</label>
+                <div class="input-group">
+                  <input type="text" id="settingDeviceName" maxlength="64" />
+                  <button class="btn btn-primary btn-sm" id="btnSaveDeviceName">保存</button>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <label>默认文件保存目录</label>
+                <div class="input-group">
+                  <input type="text" id="settingSaveDir" readonly />
+                  <button class="btn btn-subtle btn-sm" id="btnChooseSaveDir">更改目录</button>
+                </div>
+              </div>
+
+              <div class="form-row switch-row">
+                <div>
+                  <div class="switch-title">自动接收来自已配对手机的文件</div>
+                  <div class="muted small">关闭时，每次收到文件都会弹窗提示确认，防止误传</div>
+                </div>
+                <input type="checkbox" id="settingAutoAccept" class="switch-checkbox" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+  <script src="app.js"></script>
+</body>
+</html>
