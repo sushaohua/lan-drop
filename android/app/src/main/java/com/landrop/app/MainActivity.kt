@@ -9,7 +9,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import com.landrop.app.ui.LanDropApp
 import com.landrop.app.ui.LanDropViewModel
-import com.landrop.app.ui.theme.LanDropTheme
 
 class MainActivity : ComponentActivity() {
     private val viewModel: LanDropViewModel by viewModels()
@@ -18,9 +17,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         handleShareIntent(intent)
         setContent {
-            LanDropTheme {
-                LanDropApp(viewModel = viewModel)
-            }
+            LanDropApp(viewModel = viewModel)
         }
     }
 

@@ -46,6 +46,12 @@ class SettingsStore(context: Context) {
         prefs.edit().putString(KEY_SAVE_TREE_URI, uriString).apply()
     }
 
+    fun isDarkTheme(): Boolean = prefs.getBoolean(KEY_DARK_THEME, false)
+
+    fun setDarkTheme(dark: Boolean) {
+        prefs.edit().putBoolean(KEY_DARK_THEME, dark).apply()
+    }
+
     fun getPairedServers(): List<PairedServer> {
         val raw = prefs.getString(KEY_PAIRED_SERVERS, null) ?: return emptyList()
         return try {
@@ -135,6 +141,7 @@ class SettingsStore(context: Context) {
         private const val KEY_DEVICE_NAME = "device_name"
         private const val KEY_AUTO_ACCEPT = "auto_accept"
         private const val KEY_SAVE_TREE_URI = "save_tree_uri"
+        private const val KEY_DARK_THEME = "dark_theme"
         private const val KEY_PAIRED_SERVERS = "paired_servers"
         private const val KEY_HISTORY = "transfer_history"
         private const val KEY_MESSAGES = "clipboard_messages"

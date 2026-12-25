@@ -160,7 +160,8 @@ data class ActiveTransferItem(
     val status: TransferStatus,
     val sha256: String = "",
     val verified: Boolean = false,
-    val error: String = ""
+    val error: String = "",
+    val timestamp: Long = System.currentTimeMillis()
 ) {
     val key: String get() = "$transferId:$fileId"
     val progress: Float
@@ -183,6 +184,8 @@ data class TransferHistoryItem(
     val sha256: String = "",
     val verified: Boolean = false,
     val savedDisplayPath: String = "",
+    val savedUri: String = "",
+    val mimeType: String = "",
     val error: String = "",
     val timestamp: Long = System.currentTimeMillis()
 ) {
@@ -198,6 +201,8 @@ data class TransferHistoryItem(
         put("sha256", sha256)
         put("verified", verified)
         put("savedDisplayPath", savedDisplayPath)
+        put("savedUri", savedUri)
+        put("mimeType", mimeType)
         put("error", error)
         put("timestamp", timestamp)
     }
@@ -215,6 +220,8 @@ data class TransferHistoryItem(
             sha256 = obj.optString("sha256", ""),
             verified = obj.optBoolean("verified", false),
             savedDisplayPath = obj.optString("savedDisplayPath", ""),
+            savedUri = obj.optString("savedUri", ""),
+            mimeType = obj.optString("mimeType", ""),
             error = obj.optString("error", ""),
             timestamp = obj.optLong("timestamp", System.currentTimeMillis())
         )

@@ -48,6 +48,7 @@ data class LanDropUiState(
     val pairedServers: List<PairedServer> = emptyList(),
     val deviceName: String = "",
     val autoAccept: Boolean = false,
+    val isDarkTheme: Boolean = false,
     val saveTreeUri: String? = null,
     val incomingOffers: List<IncomingOffer> = emptyList(),
     val activeTransfers: List<ActiveTransferItem> = emptyList(),
@@ -55,6 +56,7 @@ data class LanDropUiState(
     val messages: List<ClipboardMessage> = emptyList(),
     val pendingSharedUris: List<Uri> = emptyList(),
     val isPairing: Boolean = false,
+    val scanFeedback: String? = null,
     val statusBanner: String? = null
 )
 
@@ -68,6 +70,7 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
             pairedServers = store.getPairedServers(),
             deviceName = store.getDeviceName(),
             autoAccept = store.isAutoAccept(),
+            isDarkTheme = store.isDarkTheme(),
             saveTreeUri = store.getSaveTreeUri(),
             history = store.getHistory(),
             messages = store.getMessages()
@@ -79,7 +82,6 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
     private val pendingOutgoingResponses = ConcurrentHashMap<String, CompletableDeferred<Pair<Boolean, String>>>()
 
     init {
-        // Automatically reconnect to the most recently used PC if available
         val recent = store.getPairedServers().firstOrNull()
         if (recent != null) {
             connectToServer(recent, silent = true)
@@ -90,20 +92,37 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(statusBanner = null) }
     }
 
+    fun clearScanFeedback() {
+        _uiState.update { it.copy(scanFeedback = null) }
+    }
+
     private fun postBanner(msg: String) {
         _uiState.update { it.copy(statusBanner = msg) }
     }
 
-    fun pairFromQrText(rawText: String, onSuccess: () -> Unit = {}) {
+    fun toggleTheme() {
+        val next = !_uiState.value.isDarkTheme
+        store.setDarkTheme(next)
+        _uiState.update { it.copy(isDarkTheme = next) }
+    }
+
+    fun pairFromQrText(
+        rawText: String,
+        onSuccess: () -> Unit = {},
+        onFailure: (String) -> Unit = {}
+    ) {
         val payload = QrPairingPayload.parse(rawText)
         if (payload == null) {
-            postBanner("无效的 LanDrop 二维码或配对码")
+            val err = "未识别为 LanDrop 配对码，请对准电脑端二维码"
+            _uiState.update { it.copy(scanFeedback = err) }
+            postBanner(err)
+            onFailure(err)
             return
         }
         if (_uiState.value.isPairing) return
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isPairing = true) }
+            _uiState.update { it.copy(isPairing = true, scanFeedback = "正在连接 ${payload.deviceName}...") }
             try {
                 val paired = client.pairWithQr(
                     payload = payload,
@@ -114,15 +133,18 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update {
                     it.copy(
                         isPairing = false,
+                        scanFeedback = null,
                         pairedServers = updatedServers
                     )
                 }
                 connectToServer(paired)
-                postBanner("配对成功：${paired.serverDeviceName}")
+                postBanner("已配对：${paired.serverDeviceName}")
                 onSuccess()
             } catch (e: Exception) {
-                _uiState.update { it.copy(isPairing = false) }
-                postBanner("配对失败：${e.message ?: "请检查是否在同一局域网"}")
+                val err = e.message ?: "无法连接电脑，请检查是否在同一 Wi-Fi"
+                _uiState.update { it.copy(isPairing = false, scanFeedback = err) }
+                postBanner("配对失败：$err")
+                onFailure(err)
             }
         }
     }
@@ -150,7 +172,6 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                 if (!silent) {
                     postBanner("已连接到 ${updated.serverDeviceName}")
                 }
-                // Flush any files shared into LanDrop before connection completed
                 val queued = _uiState.value.pendingSharedUris
                 if (queued.isNotEmpty()) {
                     _uiState.update { it.copy(pendingSharedUris = emptyList()) }
@@ -226,6 +247,7 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
 
         viewModelScope.launch(Dispatchers.IO) {
             val transferId = UUID.randomUUID().toString()
+            val batchTime = System.currentTimeMillis()
             val items = uris.map { uri ->
                 val meta = storageHelper.queryUriMeta(uri)
                 OfferFileItem(
@@ -236,7 +258,6 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                 ) to uri
             }
 
-            // Show waiting items in active queue
             items.forEach { (fileItem, _) ->
                 upsertActiveTransfer(
                     ActiveTransferItem(
@@ -247,7 +268,8 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                         bytesTransferred = 0L,
                         totalBytes = fileItem.size,
                         speedBps = 0L,
-                        status = TransferStatus.WAITING_CONFIRM
+                        status = TransferStatus.WAITING_CONFIRM,
+                        timestamp = batchTime
                     )
                 )
             }
@@ -262,19 +284,7 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
             if (decision == null || !decision.first) {
                 val reason = decision?.second?.ifBlank { "电脑端拒绝或超时未确认" } ?: "电脑端超时未确认"
                 items.forEach { (fileItem, _) ->
-                    upsertActiveTransfer(
-                        ActiveTransferItem(
-                            transferId = transferId,
-                            fileId = fileItem.fileId,
-                            fileName = fileItem.name,
-                            direction = TransferDirection.PHONE_TO_PC,
-                            bytesTransferred = 0L,
-                            totalBytes = fileItem.size,
-                            speedBps = 0L,
-                            status = TransferStatus.DECLINED,
-                            error = reason
-                        )
-                    )
+                    removeActiveTransfer(transferId, fileItem.fileId)
                     recordHistory(
                         TransferHistoryItem(
                             id = UUID.randomUUID().toString(),
@@ -285,6 +295,7 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                             direction = TransferDirection.PHONE_TO_PC,
                             peerName = server.serverDeviceName,
                             status = TransferStatus.DECLINED,
+                            mimeType = fileItem.mimeType,
                             error = reason
                         )
                     )
@@ -304,7 +315,8 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                         bytesTransferred = 0L,
                         totalBytes = fileItem.size,
                         speedBps = 0L,
-                        status = TransferStatus.TRANSFERRING
+                        status = TransferStatus.TRANSFERRING,
+                        timestamp = batchTime
                     )
                 )
                 try {
@@ -324,25 +336,13 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                                 bytesTransferred = sent,
                                 totalBytes = total,
                                 speedBps = speed,
-                                status = TransferStatus.TRANSFERRING
+                                status = TransferStatus.TRANSFERRING,
+                                timestamp = batchTime
                             )
                         )
                     }
 
-                    upsertActiveTransfer(
-                        ActiveTransferItem(
-                            transferId = transferId,
-                            fileId = fileItem.fileId,
-                            fileName = result.savedName,
-                            direction = TransferDirection.PHONE_TO_PC,
-                            bytesTransferred = result.bytesTransferred,
-                            totalBytes = result.bytesTransferred,
-                            speedBps = 0L,
-                            status = TransferStatus.COMPLETED,
-                            sha256 = result.sha256,
-                            verified = result.verified
-                        )
-                    )
+                    removeActiveTransfer(transferId, fileItem.fileId)
                     recordHistory(
                         TransferHistoryItem(
                             id = UUID.randomUUID().toString(),
@@ -354,24 +354,14 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                             peerName = server.serverDeviceName,
                             status = TransferStatus.COMPLETED,
                             sha256 = result.sha256,
-                            verified = result.verified
+                            verified = result.verified,
+                            savedUri = uri.toString(),
+                            mimeType = fileItem.mimeType
                         )
                     )
                 } catch (e: Exception) {
                     val errMsg = e.message ?: "上传失败"
-                    upsertActiveTransfer(
-                        ActiveTransferItem(
-                            transferId = transferId,
-                            fileId = fileItem.fileId,
-                            fileName = fileItem.name,
-                            direction = TransferDirection.PHONE_TO_PC,
-                            bytesTransferred = 0L,
-                            totalBytes = fileItem.size,
-                            speedBps = 0L,
-                            status = TransferStatus.FAILED,
-                            error = errMsg
-                        )
-                    )
+                    removeActiveTransfer(transferId, fileItem.fileId)
                     recordHistory(
                         TransferHistoryItem(
                             id = UUID.randomUUID().toString(),
@@ -382,6 +372,7 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                             direction = TransferDirection.PHONE_TO_PC,
                             peerName = server.serverDeviceName,
                             status = TransferStatus.FAILED,
+                            mimeType = fileItem.mimeType,
                             error = errMsg
                         )
                     )
@@ -415,6 +406,7 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                         direction = TransferDirection.PC_TO_PHONE,
                         peerName = offer.senderName,
                         status = TransferStatus.DECLINED,
+                        mimeType = f.mimeType,
                         error = "已拒绝接收"
                     )
                 )
@@ -427,6 +419,7 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
     private fun startDownloadingOffer(offer: IncomingOffer) {
         val server = _uiState.value.activeServer ?: return
         val treeUri = store.getSaveTreeUri()
+        val batchTime = System.currentTimeMillis()
 
         viewModelScope.launch(Dispatchers.IO) {
             for (file in offer.files) {
@@ -439,7 +432,8 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                         bytesTransferred = 0L,
                         totalBytes = file.size,
                         speedBps = 0L,
-                        status = TransferStatus.TRANSFERRING
+                        status = TransferStatus.TRANSFERRING,
+                        timestamp = batchTime
                     )
                 )
                 try {
@@ -459,7 +453,8 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                                 bytesTransferred = received,
                                 totalBytes = total,
                                 speedBps = speed,
-                                status = TransferStatus.TRANSFERRING
+                                status = TransferStatus.TRANSFERRING,
+                                timestamp = batchTime
                             )
                         )
                         webSocket?.send(
@@ -475,20 +470,7 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                         )
                     }
 
-                    upsertActiveTransfer(
-                        ActiveTransferItem(
-                            transferId = offer.transferId,
-                            fileId = file.fileId,
-                            fileName = file.name,
-                            direction = TransferDirection.PC_TO_PHONE,
-                            bytesTransferred = result.bytesTransferred,
-                            totalBytes = result.bytesTransferred,
-                            speedBps = 0L,
-                            status = TransferStatus.COMPLETED,
-                            sha256 = result.sha256,
-                            verified = result.verified
-                        )
-                    )
+                    removeActiveTransfer(offer.transferId, file.fileId)
                     webSocket?.send(
                         client.buildFileCompleteJson(
                             transferId = offer.transferId,
@@ -510,25 +492,15 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                             status = TransferStatus.COMPLETED,
                             sha256 = result.sha256,
                             verified = result.verified,
-                            savedDisplayPath = result.displayPath
+                            savedDisplayPath = result.displayPath,
+                            savedUri = result.savedUri,
+                            mimeType = file.mimeType
                         )
                     )
-                    postBanner("接收完成：${file.name}（SHA-256 校验通过）")
+                    postBanner("接收完成：${file.name}")
                 } catch (e: Exception) {
                     val errMsg = e.message ?: "下载失败"
-                    upsertActiveTransfer(
-                        ActiveTransferItem(
-                            transferId = offer.transferId,
-                            fileId = file.fileId,
-                            fileName = file.name,
-                            direction = TransferDirection.PC_TO_PHONE,
-                            bytesTransferred = 0L,
-                            totalBytes = file.size,
-                            speedBps = 0L,
-                            status = TransferStatus.FAILED,
-                            error = errMsg
-                        )
-                    )
+                    removeActiveTransfer(offer.transferId, file.fileId)
                     webSocket?.send(
                         client.buildFileCompleteJson(
                             transferId = offer.transferId,
@@ -549,6 +521,7 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                             direction = TransferDirection.PC_TO_PHONE,
                             peerName = offer.senderName,
                             status = TransferStatus.FAILED,
+                            mimeType = file.mimeType,
                             error = errMsg
                         )
                     )
@@ -577,7 +550,6 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
         ws.send(client.buildClipboardMessageJson(msg.id, msg.text, msg.senderName, msg.timestamp))
         val updated = store.addMessage(msg)
         _uiState.update { it.copy(messages = updated) }
-        postBanner("已发送到电脑")
     }
 
     fun sendPhoneClipboardNow() {
@@ -593,6 +565,7 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         sendClipboardText(text)
+        postBanner("已发送剪贴板文本到电脑")
     }
 
     fun copyToPhoneClipboard(text: String) {
@@ -621,7 +594,7 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
             } catch (_: Exception) {
-                // ignore if provider does not grant persistable permission
+                // ignore
             }
             store.setSaveTreeUri(uri.toString())
             _uiState.update { it.copy(saveTreeUri = uri.toString()) }
@@ -636,11 +609,13 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
     fun clearHistory() {
         store.clearHistory()
         _uiState.update { it.copy(history = emptyList()) }
+        postBanner("已清空文件记录")
     }
 
     fun clearMessages() {
         store.clearMessages()
         _uiState.update { it.copy(messages = emptyList()) }
+        postBanner("已清空文本记录")
     }
 
     private fun handleWsMessage(raw: String) {
@@ -680,7 +655,7 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                     startDownloadingOffer(offer)
                 } else {
                     _uiState.update { it.copy(incomingOffers = listOf(offer) + it.incomingOffers) }
-                    postBanner("收到来自 $senderName 的 ${files.size} 个文件，请确认接收")
+                    postBanner("收到来自 $senderName 的 ${files.size} 个文件，请确认")
                 }
             }
 
@@ -688,7 +663,6 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                 val msg = ClipboardMessage.fromJson(obj, forceOutgoing = false)
                 val updated = store.addMessage(msg)
                 _uiState.update { it.copy(messages = updated) }
-                postBanner("收到来自 ${msg.senderName.ifBlank { "电脑" }} 的文本消息")
             }
 
             "device_revoked" -> {
@@ -713,6 +687,13 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                 list.add(0, item)
             }
             state.copy(activeTransfers = list.take(30))
+        }
+    }
+
+    private fun removeActiveTransfer(transferId: String, fileId: String) {
+        val targetKey = "$transferId:$fileId"
+        _uiState.update { state ->
+            state.copy(activeTransfers = state.activeTransfers.filterNot { it.key == targetKey })
         }
     }
 

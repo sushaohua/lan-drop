@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,225 +8,255 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Sidebar -->
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-logo">LD</div>
-        <div>
-          <div class="brand-title">LanDrop</div>
-          <div class="brand-subtitle">局域网极速互传</div>
+  <div class="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 16V4m0 0L3 8m4-4l4 4"/>
+              <path d="M17 8v12m0 0l4-4m-4 4l-4-4"/>
+            </svg>
+          </div>
+          <span class="brand-name">LanDrop</span>
+        </div>
+
+        <div class="device-pill" id="devicePill">
+          <span class="status-dot" id="headerStatusDot"></span>
+          <select id="targetDeviceSelect" class="device-select" aria-label="选择目标手机"></select>
         </div>
       </div>
 
-      <div class="server-pill" id="serverStatusPill">
-        <span class="dot online"></span>
-        <span id="serverAddressText">启动中...</span>
-      </div>
-
-      <nav class="nav">
-        <button class="nav-item active" data-tab="transfer">
-          <span class="nav-icon">⇄</span>
-          <span>文件互传</span>
-          <span class="badge hidden" id="pendingOffersBadge">0</span>
-        </button>
-        <button class="nav-item" data-tab="clipboard">
-          <span class="nav-icon">📋</span>
-          <span>文本与剪贴板</span>
-        </button>
-        <button class="nav-item" data-tab="history">
-          <span class="nav-icon">🕒</span>
-          <span>传输历史</span>
-        </button>
-        <button class="nav-item" data-tab="settings">
-          <span class="nav-icon">⚙</span>
-          <span>设备与设置</span>
-        </button>
-      </nav>
-
-      <div class="sidebar-footer">
-        <div class="online-summary">
-          <span>在线设备</span>
-          <strong id="onlineCount">0</strong>
+      <div class="topbar-center">
+        <div class="segmented" id="streamFilter" role="tablist" aria-label="筛选记录">
+          <button class="seg-btn active" data-filter="all" role="tab">全部</button>
+          <button class="seg-btn" data-filter="file" role="tab">文件</button>
+          <button class="seg-btn" data-filter="text" role="tab">文本</button>
         </div>
-        <button class="btn btn-subtle btn-full" id="btnOpenSaveDir">打开接收目录</button>
       </div>
-    </aside>
 
-    <!-- Main Content -->
-    <main class="main-content">
-      <!-- Tab: Transfer -->
-      <section class="tab-panel active" id="tab-transfer">
-        <header class="panel-header">
-          <div>
-            <h1>局域网文件互传</h1>
-            <p class="muted">手机扫描右侧二维码即可配对连接，支持双向批量文件传输与 SHA-256 校验</p>
+      <div class="topbar-right">
+        <button class="btn-chip" id="btnToggleQrModal" title="显示配对二维码">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1"/>
+            <rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/>
+            <path d="M14 14h3v3h-3zM20 14h1v3h-1zM14 20h7v1h-7z"/>
+          </svg>
+          <span>扫码连接</span>
+        </button>
+
+        <button class="icon-btn" id="btnOpenSaveDir" title="打开接收目录">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+          </svg>
+        </button>
+
+        <button class="icon-btn" id="btnThemeToggle" title="切换浅色 / 深色主题">
+          <svg id="iconSun" class="hidden" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
+          </svg>
+          <svg id="iconMoon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+
+        <button class="icon-btn" id="btnOpenSettings" title="设备与设置">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Pending Incoming File Offer Bar -->
+    <div id="incomingOffersContainer" class="offers-bar"></div>
+
+    <!-- Main Stage -->
+    <main class="stage">
+      <!-- Pairing Empty View (shown when no phone is connected and user isn't browsing history) -->
+      <section class="pair-stage" id="pairStage">
+        <div class="pair-card">
+          <div class="pair-card-left">
+            <div class="qr-frame">
+              <img id="heroQrImage" alt="配对二维码" />
+            </div>
+            <div class="qr-endpoint-row">
+              <code id="heroEndpointCode">-</code>
+              <button class="text-btn" id="btnHeroRefreshQr">刷新</button>
+            </div>
           </div>
-          <div class="header-actions">
-            <label class="toggle-inline">
-              <input type="checkbox" id="quickAutoAccept" />
-              <span>自动接收手机文件</span>
-            </label>
-          </div>
-        </header>
 
-        <!-- Pending Incoming Offers -->
-        <div id="incomingOffersContainer" class="offers-stack"></div>
+          <div class="pair-card-right">
+            <h1>扫码连接你的手机</h1>
+            <p class="subtitle">手机和电脑连在同一 Wi-Fi 下，用 Android 端 LanDrop 扫一扫即可双向高速互传文件与剪贴板。</p>
 
-        <div class="transfer-grid">
-          <!-- Left: Send / Drop zone + Active Transfers -->
-          <div class="transfer-main">
-            <div class="card">
-              <div class="card-header">
-                <h2>发送文件到手机</h2>
-                <div class="target-device-bar">
-                  <label for="targetDeviceSelect">目标设备</label>
-                  <select id="targetDeviceSelect"></select>
-                </div>
-              </div>
+            <ol class="steps-list">
+              <li><span>1</span>确保手机与本机在同一局域网</li>
+              <li><span>2</span>打开手机端 LanDrop 点击「扫码配对」</li>
+              <li><span>3</span>拖放文件或按 <code>Ctrl+V</code> 粘贴截图/文本即发</li>
+            </ol>
 
-              <div class="dropzone" id="dropzone">
-                <div class="dropzone-icon">📁</div>
-                <div class="dropzone-title">拖拽文件到此处，或点击选择多个文件</div>
-                <div class="dropzone-sub muted">支持任意格式大文件流式传输，传输完成后自动进行 SHA-256 完整性校验</div>
-                <button class="btn btn-primary" id="btnPickFiles">选择文件发送</button>
-              </div>
+            <div class="nic-row">
+              <label for="heroNicSelect">局域网网卡</label>
+              <select id="heroNicSelect"></select>
             </div>
 
-            <div class="card">
-              <div class="card-header">
-                <h2>实时传输队列</h2>
-                <span class="muted small" id="activeTransferHint">等待传输任务</span>
-              </div>
-              <div id="activeTransfersList" class="transfer-list empty-state">
-                当前没有正在进行的传输
-              </div>
+            <div class="pair-actions">
+              <button class="btn btn-primary" id="btnHeroCopyCode">复制文本配对码</button>
+              <button class="btn btn-ghost hidden" id="btnViewHistoryOffline">查看历史记录</button>
             </div>
-          </div>
-
-          <!-- Right: QR Pairing Card -->
-          <div class="card qr-card">
-            <div class="card-header">
-              <h2>扫码配对</h2>
-              <button class="btn btn-subtle btn-sm" id="btnRefreshQr">刷新</button>
-            </div>
-            <div class="qr-box">
-              <img id="qrImage" alt="配对二维码" />
-            </div>
-            <div class="qr-meta">
-              <div class="qr-field">
-                <span class="label">本机网卡</span>
-                <select id="networkInterfaceSelect"></select>
-              </div>
-              <div class="qr-field">
-                <span class="label">服务地址</span>
-                <code id="qrEndpointCode">-</code>
-              </div>
-              <div class="qr-field">
-                <span class="label">设备名称</span>
-                <strong id="qrDeviceName">-</strong>
-              </div>
-            </div>
-            <button class="btn btn-subtle btn-full" id="btnCopyPairPayload">复制文本配对码</button>
-            <p class="qr-tip muted small">确保手机和电脑连接在同一 Wi-Fi 或局域网下，在 Android 端点击「扫码配对」即可连接。</p>
           </div>
         </div>
       </section>
 
-      <!-- Tab: Clipboard -->
-      <section class="tab-panel" id="tab-clipboard">
-        <header class="panel-header">
-          <div>
-            <h1>文本与剪贴板互传</h1>
-            <p class="muted">在电脑和手机间实时同步文字、链接或验证码，支持一键复制</p>
-          </div>
-          <div class="header-actions">
-            <button class="btn btn-subtle" id="btnSendSystemClipboard">发送当前剪贴板</button>
-            <button class="btn btn-subtle" id="btnClearMessages">清空消息</button>
-          </div>
-        </header>
-
-        <div class="card clipboard-composer">
-          <textarea id="clipboardInput" rows="3" placeholder="输入要发送到手机的文字、链接或代码... (Ctrl/Cmd + Enter 发送)"></textarea>
-          <div class="composer-footer">
-            <span class="muted small" id="clipboardOnlineTip">消息将实时推送给所有在线的已配对手机</span>
-            <button class="btn btn-primary" id="btnSendText">发送文本</button>
-          </div>
+      <!-- Unified Conversation Transfer Stream -->
+      <section class="stream-stage hidden" id="streamStage">
+        <div class="stream-scroll" id="streamScroll">
+          <div class="stream-inner" id="streamInner"></div>
         </div>
 
-        <div class="card messages-card">
-          <div id="messagesList" class="messages-list empty-state">暂无文本消息记录</div>
-        </div>
-      </section>
-
-      <!-- Tab: History -->
-      <section class="tab-panel" id="tab-history">
-        <header class="panel-header">
-          <div>
-            <h1>传输历史记录</h1>
-            <p class="muted">保留每次文件收发状态与 SHA-256 完整性校验摘要</p>
-          </div>
-          <div class="header-actions">
-            <button class="btn btn-subtle" id="btnClearHistory">清空历史</button>
-          </div>
-        </header>
-
-        <div class="card">
-          <div id="historyList" class="history-list empty-state">暂无文件传输记录</div>
-        </div>
-      </section>
-
-      <!-- Tab: Settings & Devices -->
-      <section class="tab-panel" id="tab-settings">
-        <header class="panel-header">
-          <div>
-            <h1>已配对设备与设置</h1>
-            <p class="muted">管理信任的手机设备、保存路径及接收安全策略</p>
-          </div>
-        </header>
-
-        <div class="settings-grid">
-          <div class="card">
-            <div class="card-header">
-              <h2>已配对设备</h2>
-              <span class="muted small" id="pairedDevicesCount">0 台设备</span>
+        <!-- Grounded Composer Bar -->
+        <footer class="composer-wrap">
+          <div class="composer">
+            <div class="composer-tools">
+              <button class="tool-btn" id="btnPickFiles" title="选择文件发送到手机（支持多选）">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+                </svg>
+                <span>发文件</span>
+              </button>
+              <button class="tool-btn" id="btnPasteSmart" title="一键发送当前剪贴板（支持文字或截图）">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+                  <rect x="8" y="2" width="8" height="4" rx="1"/>
+                </svg>
+                <span>发剪贴板</span>
+              </button>
             </div>
-            <div id="devicesList" class="devices-list empty-state">尚未配对任何手机，请先扫描二维码</div>
+
+            <textarea
+              id="composerInput"
+              rows="1"
+              placeholder="输入文本或链接（Enter 发送 · Shift+Enter 换行 · 拖入文件或 Ctrl+V 粘贴截图即发）"
+            ></textarea>
+
+            <button class="btn-send" id="btnSendText" title="发送文本 (Enter)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="22" y1="2" x2="11" y2="13"/>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+              </svg>
+              <span>发送</span>
+            </button>
           </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h2>常规与接收设置</h2>
-            </div>
-            <div class="settings-form">
-              <div class="form-row">
-                <label for="settingDeviceName">电脑显示名称</label>
-                <div class="input-group">
-                  <input type="text" id="settingDeviceName" maxlength="64" />
-                  <button class="btn btn-primary btn-sm" id="btnSaveDeviceName">保存</button>
-                </div>
-              </div>
-
-              <div class="form-row">
-                <label>默认文件保存目录</label>
-                <div class="input-group">
-                  <input type="text" id="settingSaveDir" readonly />
-                  <button class="btn btn-subtle btn-sm" id="btnChooseSaveDir">更改目录</button>
-                </div>
-              </div>
-
-              <div class="form-row switch-row">
-                <div>
-                  <div class="switch-title">自动接收来自已配对手机的文件</div>
-                  <div class="muted small">关闭时，每次收到文件都会弹窗提示确认，防止误传</div>
-                </div>
-                <input type="checkbox" id="settingAutoAccept" class="switch-checkbox" />
-              </div>
-            </div>
-          </div>
-        </div>
+        </footer>
       </section>
     </main>
+  </div>
+
+  <!-- Full-Window Drag-and-Drop Overlay -->
+  <div class="drop-overlay hidden" id="dropOverlay">
+    <div class="drop-overlay-card">
+      <div class="drop-overlay-icon">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+      </div>
+      <div class="drop-overlay-title" id="dropOverlayTitle">松开即可发送文件到手机</div>
+      <div class="drop-overlay-sub">支持多文件批量高速传输，并自动执行 SHA-256 完整性校验</div>
+    </div>
+  </div>
+
+  <!-- QR Pairing Modal -->
+  <div class="modal-backdrop hidden" id="qrModal">
+    <div class="modal-card qr-modal-card">
+      <div class="modal-header">
+        <h2>扫码配对新手机</h2>
+        <button class="icon-btn" id="btnCloseQrModal" aria-label="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body center-col">
+        <div class="qr-frame">
+          <img id="modalQrImage" alt="配对二维码" />
+        </div>
+        <code class="endpoint-chip" id="modalEndpointCode">-</code>
+        <div class="field-group full-width">
+          <label for="modalNicSelect">本机局域网网卡</label>
+          <select id="modalNicSelect"></select>
+        </div>
+        <div class="modal-btn-row">
+          <button class="btn btn-ghost" id="btnModalRefreshQr">刷新令牌</button>
+          <button class="btn btn-primary" id="btnModalCopyCode">复制配对码</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Slide-Over Drawer -->
+  <div class="drawer-backdrop hidden" id="settingsDrawer">
+    <div class="drawer-panel">
+      <div class="modal-header">
+        <h2>设备与设置</h2>
+        <button class="icon-btn" id="btnCloseSettings" aria-label="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="drawer-body">
+        <section class="drawer-section">
+          <h3>通用设置</h3>
+          <div class="field-group">
+            <label for="settingDeviceName">电脑显示名称</label>
+            <div class="input-row">
+              <input type="text" id="settingDeviceName" maxlength="64" />
+              <button class="btn btn-primary btn-sm" id="btnSaveDeviceName">保存</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label>文件接收目录</label>
+            <div class="input-row">
+              <input type="text" id="settingSaveDir" readonly />
+              <button class="btn btn-ghost btn-sm" id="btnChooseSaveDir">更改</button>
+            </div>
+          </div>
+
+          <label class="switch-card">
+            <div>
+              <div class="switch-title">自动接收已配对手机发来的文件</div>
+              <div class="switch-desc">关闭时每次收到文件会先弹出确认横幅</div>
+            </div>
+            <input type="checkbox" id="settingAutoAccept" class="toggle-input" />
+          </label>
+        </section>
+
+        <section class="drawer-section">
+          <div class="section-head">
+            <h3>已配对手机</h3>
+            <span class="muted-text" id="pairedCountText">0 台</span>
+          </div>
+          <div id="devicesList" class="devices-stack"></div>
+        </section>
+
+        <section class="drawer-section">
+          <h3>清理本地记录</h3>
+          <div class="modal-btn-row">
+            <button class="btn btn-ghost btn-sm" id="btnClearHistory">清空文件记录</button>
+            <button class="btn btn-ghost btn-sm" id="btnClearMessages">清空文本记录</button>
+          </div>
+        </section>
+      </div>
+    </div>
   </div>
 
   <div id="toastContainer" class="toast-container"></div>

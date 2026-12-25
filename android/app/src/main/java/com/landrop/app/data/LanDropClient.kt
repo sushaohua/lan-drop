@@ -34,6 +34,7 @@ data class DownloadResult(
     val sha256: String,
     val verified: Boolean,
     val displayPath: String,
+    val savedUri: String,
     val bytesTransferred: Long
 )
 
@@ -371,6 +372,7 @@ class LanDropClient {
                 sha256 = localSha256,
                 verified = true,
                 displayPath = target.displayPath,
+                savedUri = target.savedUri,
                 bytesTransferred = totalRead
             )
         } catch (e: Exception) {

@@ -2,6 +2,7 @@
 
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require('electron');
 const { DataStore } = require('./store');
 const { LanDropServer } = require('./server');
@@ -18,12 +19,12 @@ function pushEvent(type, data) {
 
 async function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1120,
-    height: 760,
-    minWidth: 920,
-    minHeight: 640,
+    width: 980,
+    height: 700,
+    minWidth: 760,
+    minHeight: 580,
     title: 'LanDrop 局域网快传',
-    backgroundColor: '#0b1120',
+    backgroundColor: '#f6f7f9',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -150,6 +151,14 @@ function registerIpcHandlers() {
     return true;
   });
 
+  ipcMain.handle('shell:open-file', async (_event, filePath) => {
+    if (filePath && fs.existsSync(filePath)) {
+      const err = await shell.openPath(filePath);
+      return !err;
+    }
+    return false;
+  });
+
   ipcMain.handle('shell:show-item', async (_event, filePath) => {
     if (filePath && fs.existsSync(filePath)) {
       shell.showItemInFolder(filePath);
@@ -181,6 +190,19 @@ function registerIpcHandlers() {
 
   ipcMain.handle('clipboard:read-system', async () => {
     return clipboard.readText();
+  });
+
+  ipcMain.handle('clipboard:read-image', async () => {
+    const img = clipboard.readImage();
+    if (!img || img.isEmpty()) return null;
+    const pngBuf = img.toPNG();
+    if (!pngBuf || pngBuf.length === 0) return null;
+    const tempDir = path.join(os.tmpdir(), 'landrop-clipboard');
+    fs.mkdirSync(tempDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const filePath = path.join(tempDir, `screenshot-${stamp}.png`);
+    fs.writeFileSync(filePath, pngBuf);
+    return filePath;
   });
 
   ipcMain.handle('clipboard:write-system', async (_event, text) => {

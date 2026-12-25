@@ -21,6 +21,7 @@ data class LocalFileMeta(
 
 interface DownloadTarget {
     val displayPath: String
+    val savedUri: String
     fun openOutputStream(): OutputStream
     fun commit()
     fun abort()
@@ -67,6 +68,7 @@ class FileStorageHelper(private val context: Context) {
                     ?: throw IllegalStateException("无法在自定义目录创建文件: $uniqueName")
                 return object : DownloadTarget {
                     override val displayPath: String = "自定义目录/$uniqueName"
+                    override val savedUri: String = created.uri.toString()
                     override fun openOutputStream(): OutputStream {
                         return context.contentResolver.openOutputStream(created.uri)
                             ?: throw IllegalStateException("无法写入自定义目录文件")
@@ -94,6 +96,7 @@ class FileStorageHelper(private val context: Context) {
 
             return object : DownloadTarget {
                 override val displayPath: String = "Downloads/LanDrop/$safeName"
+                override val savedUri: String = uri.toString()
                 override fun openOutputStream(): OutputStream {
                     return resolver.openOutputStream(uri)
                         ?: throw IllegalStateException("无法打开下载输出流")
@@ -118,6 +121,7 @@ class FileStorageHelper(private val context: Context) {
         val finalFile = resolveUniqueFile(targetDir, safeName)
         return object : DownloadTarget {
             override val displayPath: String = finalFile.absolutePath
+            override val savedUri: String = ""
             override fun openOutputStream(): OutputStream = FileOutputStream(finalFile)
             override fun commit() = Unit
             override fun abort() {

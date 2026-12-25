@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: '可选：手动发布 Release 标签（例如 v1.0.0），留空则仅生成构建产物'
+        description: '可选：手动发布 Release 标签（例如 v1.1.0），留空则仅生成构建产物'
         required: false
         default: ''
 
@@ -97,15 +97,16 @@ jobs:
 
       - name: Prepare Android APK artifact
         run: |
+          APP_VER=$(node -p "require('./desktop/package.json').version")
           mkdir -p release-files
-          cp -v android/app/build/outputs/apk/debug/app-debug.apk release-files/LanDrop-Android-1.0.0.apk
+          cp -v android/app/build/outputs/apk/debug/app-debug.apk "release-files/LanDrop-Android-${APP_VER}.apk"
           ls -lh release-files/
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: release-files/LanDrop-Android-1.0.0.apk
+          path: release-files/*.apk
           if-no-files-found: error
 
   publish-release:
@@ -114,6 +115,9 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Download all build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -130,10 +134,11 @@ jobs:
           name: LanDrop ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
           generate_release_notes: true
           body: |
-            ## LanDrop 局域网快传 安装包
+            ## LanDrop 局域网快传 ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
 
-            - **Windows**: `LanDrop-Windows-Setup-1.0.0.exe`（安装版）或 `LanDrop-Windows-Portable-1.0.0.exe`（免安装便携版）
-            - **macOS**: `LanDrop-macOS-arm64-1.0.0.dmg`（Apple Silicon M 系列芯片）或 `LanDrop-macOS-x64-1.0.0.dmg`（Intel 芯片）
-            - **Linux**: `LanDrop-Linux-x64-1.0.0.AppImage`
-            - **Android**: `LanDrop-Android-1.0.0.apk`
+            ### 更新亮点
+            - **全新「文件传输助手」统一对话流**：文件与文本/剪贴板按时间同屏展示，支持「全部 / 文件 / 文本」一键筛选，无需来回切页。
+            - **默认精致浅色主题 + 一键切换深色**：双端视觉统一重构，清爽克制、层级清晰。
+            - **桌面端交互升级**：支持全窗口任意位置拖放文件发送、`Ctrl+V / Cmd+V` 直接粘贴文字或截图发送、连接后自动收起大块二维码、卡片内联「打开 / 定位」文件。
+            - **Android 端交互升级**：底部直达「照片/视频（系统相册直选）」「文件」「发剪贴板」与快捷文本发送；接收完成的文件一键打开；扫码页新增手电筒开关、动画扫描框与失败 2 秒自动重试。
           files: all-artifacts/*

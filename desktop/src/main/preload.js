@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('lanDropApi', {
   updateConfig: (partial) => ipcRenderer.invoke('config:update', partial),
   chooseSaveDir: () => ipcRenderer.invoke('dialog:choose-save-dir'),
   openSaveDir: () => ipcRenderer.invoke('shell:open-save-dir'),
+  openFile: (filePath) => ipcRenderer.invoke('shell:open-file', filePath),
   openFileLocation: (filePath) => ipcRenderer.invoke('shell:show-item', filePath),
   pickFiles: () => ipcRenderer.invoke('dialog:pick-files'),
   sendFiles: (deviceId, filePaths) => ipcRenderer.invoke('transfer:send-files', { deviceId, filePaths }),
@@ -16,6 +17,7 @@ contextBridge.exposeInMainWorld('lanDropApi', {
   sendClipboard: (text, targetDeviceId) =>
     ipcRenderer.invoke('clipboard:send', { text, targetDeviceId }),
   readSystemClipboard: () => ipcRenderer.invoke('clipboard:read-system'),
+  readSystemClipboardImage: () => ipcRenderer.invoke('clipboard:read-image'),
   writeSystemClipboard: (text) => ipcRenderer.invoke('clipboard:write-system', text),
   revokeDevice: (deviceId) => ipcRenderer.invoke('device:revoke', deviceId),
   clearHistory: () => ipcRenderer.invoke('history:clear'),
