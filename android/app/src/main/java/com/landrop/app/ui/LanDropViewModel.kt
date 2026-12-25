@@ -457,17 +457,6 @@ class LanDropViewModel(application: Application) : AndroidViewModel(application)
                                 timestamp = batchTime
                             )
                         )
-                        webSocket?.send(
-                            client.buildProgressJson(
-                                transferId = offer.transferId,
-                                fileId = file.fileId,
-                                fileName = file.name,
-                                direction = TransferDirection.PC_TO_PHONE.wire,
-                                bytesTransferred = received,
-                                totalBytes = total,
-                                speedBps = speed
-                            )
-                        )
                     }
 
                     removeActiveTransfer(offer.transferId, file.fileId)

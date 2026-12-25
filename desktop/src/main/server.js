@@ -5,12 +5,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const EventEmitter = require('events');
+const { Transform, pipeline } = require('stream');
 const { URL } = require('url');
 const { WebSocketServer } = require('ws');
 const QRCode = require('qrcode');
 const { getLanInterfaces, getPrimaryLanIp } = require('./network');
 
 const MAX_JSON_BODY = 2 * 1024 * 1024; // 2 MB
+const STREAM_HIGH_WATER_MARK = 1024 * 1024; // 1 MB I/O buffer for LAN throughput
 
 function sanitizeFileName(rawName) {
   let name = String(rawName || '').trim();
@@ -115,6 +117,15 @@ class LanDropServer extends EventEmitter {
           sendJson(res, 500, { error: err.message || 'Internal server error' });
         }
       });
+    });
+
+    // Disable Node's default 5-minute requestTimeout so large video transfers never get cut off
+    this.httpServer.requestTimeout = 0;
+    this.httpServer.timeout = 0;
+    this.httpServer.keepAliveTimeout = 65000;
+    this.httpServer.headersTimeout = 66000;
+    this.httpServer.on('connection', (socket) => {
+      socket.setNoDelay(true);
     });
 
     this.wss = new WebSocketServer({ noServer: true });
@@ -929,12 +940,13 @@ class LanDropServer extends EventEmitter {
     fileInfo.status = 'transferring';
 
     const hash = crypto.createHash('sha256');
-    const writeStream = fs.createWriteStream(partPath);
+    const writeStream = fs.createWriteStream(partPath, { highWaterMark: STREAM_HIGH_WATER_MARK });
 
     let bytesReceived = 0;
+    let lastEmitAt = Date.now();
+    let lastEmitBytes = 0;
+    let smoothedSpeed = 0;
     const startedAt = Date.now();
-    let lastEmitAt = 0;
-    let failed = false;
 
     const cleanupPart = () => {
       try {
@@ -946,10 +958,17 @@ class LanDropServer extends EventEmitter {
 
     const emitProgress = (force = false) => {
       const now = Date.now();
-      if (!force && now - lastEmitAt < 120) return;
+      const deltaMs = now - lastEmitAt;
+      if (!force && deltaMs < 250) return;
+      const deltaBytes = bytesReceived - lastEmitBytes;
+      const instSpeed = deltaMs > 0 ? (deltaBytes * 1000) / deltaMs : 0;
+      smoothedSpeed = smoothedSpeed === 0 ? instSpeed : smoothedSpeed * 0.4 + instSpeed * 0.6;
+      const speedBps = force
+        ? Math.round(bytesReceived / Math.max(0.05, (now - startedAt) / 1000))
+        : Math.round(smoothedSpeed);
       lastEmitAt = now;
-      const elapsedSec = Math.max(0.05, (now - startedAt) / 1000);
-      const speedBps = Math.round(bytesReceived / elapsedSec);
+      lastEmitBytes = bytesReceived;
+
       const percent = totalBytes > 0 ? Math.min(100, Math.round((bytesReceived / totalBytes) * 100)) : 100;
       this.emit('transfer-progress', {
         transferId,
@@ -965,45 +984,41 @@ class LanDropServer extends EventEmitter {
       });
     };
 
-    req.on('data', (chunk) => {
-      bytesReceived += chunk.length;
-      hash.update(chunk);
-      emitProgress(false);
+    const hashTap = new Transform({
+      highWaterMark: STREAM_HIGH_WATER_MARK,
+      transform(chunk, _encoding, callback) {
+        bytesReceived += chunk.length;
+        hash.update(chunk);
+        emitProgress(false);
+        callback(null, chunk);
+      },
     });
 
-    req.on('aborted', () => {
-      failed = true;
-      writeStream.destroy();
-      cleanupPart();
-      fileInfo.status = 'failed';
-      const entry = this.store.addHistory({
-        transferId,
-        fileId,
-        fileName: fileInfo.name,
-        size: totalBytes || bytesReceived,
-        direction: 'phone_to_pc',
-        peerDeviceId: device.deviceId,
-        peerDeviceName: device.deviceName,
-        status: 'failed',
-        verified: false,
-        error: '传输中断',
-      });
-      this.emit('file-complete', entry);
-      this.emit('history-updated', entry);
-    });
+    pipeline(req, hashTap, writeStream, (err) => {
+      if (err) {
+        cleanupPart();
+        fileInfo.status = 'failed';
+        const isAborted = err.code === 'ERR_STREAM_PREMATURE_CLOSE' || req.aborted;
+        const entry = this.store.addHistory({
+          transferId,
+          fileId,
+          fileName: fileInfo.name,
+          size: totalBytes || bytesReceived,
+          direction: 'phone_to_pc',
+          peerDeviceId: device.deviceId,
+          peerDeviceName: device.deviceName,
+          status: 'failed',
+          verified: false,
+          error: isAborted ? '传输中断' : `写入文件失败: ${err.message}`,
+        });
+        this.emit('file-complete', entry);
+        this.emit('history-updated', entry);
+        if (!res.writableEnded) {
+          sendJson(res, isAborted ? 499 : 500, { error: entry.error });
+        }
+        return;
+      }
 
-    writeStream.on('error', (err) => {
-      if (failed) return;
-      failed = true;
-      cleanupPart();
-      fileInfo.status = 'failed';
-      sendJson(res, 500, { error: `写入文件失败: ${err.message}` });
-    });
-
-    req.pipe(writeStream);
-
-    writeStream.on('finish', () => {
-      if (failed) return;
       const serverSha256 = hash.digest('hex');
       fileInfo.bytesReceived = bytesReceived;
       fileInfo.size = bytesReceived;
@@ -1189,17 +1204,26 @@ class LanDropServer extends EventEmitter {
     });
 
     const hash = crypto.createHash('sha256');
-    const readStream = fs.createReadStream(fileInfo.localPath);
+    const readStream = fs.createReadStream(fileInfo.localPath, { highWaterMark: STREAM_HIGH_WATER_MARK });
     let bytesSent = 0;
+    let lastEmitAt = Date.now();
+    let lastEmitBytes = 0;
+    let smoothedSpeed = 0;
     const startedAt = Date.now();
-    let lastEmitAt = 0;
 
     const emitProgress = (force = false) => {
       const now = Date.now();
-      if (!force && now - lastEmitAt < 120) return;
+      const deltaMs = now - lastEmitAt;
+      if (!force && deltaMs < 250) return;
+      const deltaBytes = bytesSent - lastEmitBytes;
+      const instSpeed = deltaMs > 0 ? (deltaBytes * 1000) / deltaMs : 0;
+      smoothedSpeed = smoothedSpeed === 0 ? instSpeed : smoothedSpeed * 0.4 + instSpeed * 0.6;
+      const speedBps = force
+        ? Math.round(bytesSent / Math.max(0.05, (now - startedAt) / 1000))
+        : Math.round(smoothedSpeed);
       lastEmitAt = now;
-      const elapsedSec = Math.max(0.05, (now - startedAt) / 1000);
-      const speedBps = Math.round(bytesSent / elapsedSec);
+      lastEmitBytes = bytesSent;
+
       const percent = stat.size > 0 ? Math.min(100, Math.round((bytesSent / stat.size) * 100)) : 100;
       this.emit('transfer-progress', {
         transferId,
@@ -1215,30 +1239,30 @@ class LanDropServer extends EventEmitter {
       });
     };
 
-    readStream.on('data', (chunk) => {
-      bytesSent += chunk.length;
-      hash.update(chunk);
-      emitProgress(false);
+    const hashTap = new Transform({
+      highWaterMark: STREAM_HIGH_WATER_MARK,
+      transform(chunk, _encoding, callback) {
+        bytesSent += chunk.length;
+        hash.update(chunk);
+        emitProgress(false);
+        callback(null, chunk);
+      },
+      flush(callback) {
+        fileInfo.sha256 = hash.digest('hex');
+        emitProgress(true);
+        callback();
+      },
     });
 
-    readStream.on('end', () => {
-      fileInfo.sha256 = hash.digest('hex');
-      emitProgress(true);
-    });
-
-    readStream.on('error', () => {
-      if (!res.writableEnded) {
-        res.destroy();
-      }
-    });
-
-    req.on('close', () => {
-      if (!res.writableEnded) {
+    res.on('close', () => {
+      if (!res.writableFinished) {
         readStream.destroy();
       }
     });
 
-    readStream.pipe(res);
+    pipeline(readStream, hashTap, res, () => {
+      // errors (such as client abort) are cleaned up automatically by pipeline
+    });
   }
 
   async _handleDownloadHash(res, device, transferId, fileId) {

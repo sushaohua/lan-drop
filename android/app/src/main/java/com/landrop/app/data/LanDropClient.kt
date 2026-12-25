@@ -8,8 +8,11 @@ import com.landrop.app.model.QrPairingPayload
 import com.landrop.app.model.toHexString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -18,10 +21,16 @@ import okhttp3.WebSocketListener
 import okio.BufferedSink
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.IOException
+import java.net.InetAddress
+import java.net.Proxy
+import java.net.Socket
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 
 data class UploadResult(
     val sha256: String,
@@ -38,17 +47,65 @@ data class DownloadResult(
     val bytesTransferred: Long
 )
 
+/**
+ * High-throughput LAN socket factory: enables TCP_NODELAY and 512 KB send/receive buffers.
+ */
+private class LanSocketFactory : SocketFactory() {
+    private val delegate = getDefault()
+
+    private fun tune(socket: Socket): Socket {
+        runCatching {
+            socket.tcpNoDelay = true
+            socket.sendBufferSize = 512 * 1024
+            socket.receiveBufferSize = 512 * 1024
+        }
+        return socket
+    }
+
+    override fun createSocket(): Socket = tune(delegate.createSocket())
+    override fun createSocket(host: String, port: Int): Socket = tune(delegate.createSocket(host, port))
+    override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+        tune(delegate.createSocket(host, port, localHost, localPort))
+    override fun createSocket(host: InetAddress, port: Int): Socket = tune(delegate.createSocket(host, port))
+    override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
+        tune(delegate.createSocket(address, port, localAddress, localPort))
+}
+
 class LanDropClient {
+    private val lanSocketFactory = LanSocketFactory()
+
+    // Always bypass system Wi-Fi HTTP proxies (Proxy.NO_PROXY) so LAN transfers go direct over TCP
     private val probeClient: OkHttpClient = OkHttpClient.Builder()
+        .proxy(Proxy.NO_PROXY)
+        .socketFactory(lanSocketFactory)
+        .protocols(listOf(Protocol.HTTP_1_1))
         .connectTimeout(2500, TimeUnit.MILLISECONDS)
         .readTimeout(2500, TimeUnit.MILLISECONDS)
         .build()
 
-    private val transferClient: OkHttpClient = OkHttpClient.Builder()
+    private val wsClient: OkHttpClient = OkHttpClient.Builder()
+        .proxy(Proxy.NO_PROXY)
+        .socketFactory(lanSocketFactory)
+        .protocols(listOf(Protocol.HTTP_1_1))
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
-        .writeTimeout(0, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
+        .build()
+
+    private val transferClient: OkHttpClient = OkHttpClient.Builder()
+        .proxy(Proxy.NO_PROXY)
+        .socketFactory(lanSocketFactory)
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .dispatcher(Dispatcher().apply {
+            maxRequests = 32
+            maxRequestsPerHost = 12
+        })
+        .connectionPool(ConnectionPool(8, 2, TimeUnit.MINUTES))
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -127,7 +184,7 @@ class LanDropClient {
         val req = Request.Builder()
             .url(server.wsUrl)
             .build()
-        return transferClient.newWebSocket(req, listener)
+        return wsClient.newWebSocket(req, listener)
     }
 
     fun buildOfferRequestJson(transferId: String, files: List<OfferFileItem>): String {
@@ -147,27 +204,6 @@ class LanDropClient {
             put("transferId", transferId)
             put("accepted", accepted)
             put("reason", reason)
-        }.toString()
-    }
-
-    fun buildProgressJson(
-        transferId: String,
-        fileId: String,
-        fileName: String,
-        direction: String,
-        bytesTransferred: Long,
-        totalBytes: Long,
-        speedBps: Long
-    ): String {
-        return JSONObject().apply {
-            put("type", "transfer_progress")
-            put("transferId", transferId)
-            put("fileId", fileId)
-            put("fileName", fileName)
-            put("direction", direction)
-            put("bytesTransferred", bytesTransferred)
-            put("totalBytes", totalBytes)
-            put("speedBps", speedBps)
         }.toString()
     }
 
@@ -214,29 +250,39 @@ class LanDropClient {
 
         val streamingBody = object : RequestBody() {
             override fun contentType() = (file.mimeType.ifBlank { "application/octet-stream" }).toMediaType()
-            override fun contentLength(): Long = if (file.size > 0L) file.size else -1L
+            // Use HTTP/1.1 chunked streaming (-1L) so Android Photo Picker URIs whose actual
+            // stream length differs from OpenableColumns.SIZE can never hang or fail mid-transfer.
+            override fun contentLength(): Long = -1L
+            override fun isOneShot(): Boolean = true
 
             override fun writeTo(sink: BufferedSink) {
-                val input = contentResolver.openInputStream(uri)
+                val rawInput = contentResolver.openInputStream(uri)
                     ?: throw IOException("无法读取文件: ${file.name}")
-                val buffer = ByteArray(64 * 1024)
+                val buffer = ByteArray(TRANSFER_CHUNK_SIZE)
                 val startedAt = System.currentTimeMillis()
-                var lastEmit = 0L
+                var lastEmitAt = startedAt
+                var lastEmitBytes = 0L
+                var smoothedSpeed = 0.0
 
-                input.use { stream ->
+                BufferedInputStream(rawInput, IO_BUFFER_SIZE).use { stream ->
                     while (true) {
                         val read = stream.read(buffer)
-                        if (read <= 0) break
+                        if (read == -1) break
+                        if (read == 0) continue
                         sink.write(buffer, 0, read)
+                        sink.emitCompleteSegments()
                         digest.update(buffer, 0, read)
                         totalSent += read
 
                         val now = System.currentTimeMillis()
-                        if (now - lastEmit >= 120L) {
-                            lastEmit = now
-                            val elapsedSec = ((now - startedAt).coerceAtLeast(50L)) / 1000.0
-                            val speed = (totalSent / elapsedSec).toLong()
-                            onProgress(totalSent, maxOf(file.size, totalSent), speed)
+                        val deltaMs = now - lastEmitAt
+                        if (deltaMs >= PROGRESS_INTERVAL_MS) {
+                            val deltaBytes = totalSent - lastEmitBytes
+                            val instSpeed = (deltaBytes * 1000.0) / deltaMs
+                            smoothedSpeed = if (smoothedSpeed == 0.0) instSpeed else smoothedSpeed * 0.4 + instSpeed * 0.6
+                            lastEmitAt = now
+                            lastEmitBytes = totalSent
+                            onProgress(totalSent, maxOf(file.size, totalSent), smoothedSpeed.toLong())
                         }
                     }
                     sink.flush()
@@ -317,24 +363,32 @@ class LanDropClient {
                 }
                 val body = resp.body ?: throw IOException("下载响应体为空")
                 val expectedTotal = body.contentLength().takeIf { it > 0L } ?: file.size
-                val buffer = ByteArray(64 * 1024)
+                val buffer = ByteArray(TRANSFER_CHUNK_SIZE)
                 val startedAt = System.currentTimeMillis()
-                var lastEmit = 0L
+                var lastEmitAt = startedAt
+                var lastEmitBytes = 0L
+                var smoothedSpeed = 0.0
 
-                target.openOutputStream().use { out ->
+                // 512 KB BufferedOutputStream dramatically cuts Android MediaStore/SAF FUSE syscalls
+                BufferedOutputStream(target.openOutputStream(), IO_BUFFER_SIZE).use { out ->
                     body.byteStream().use { input ->
                         while (true) {
                             val read = input.read(buffer)
-                            if (read <= 0) break
+                            if (read == -1) break
+                            if (read == 0) continue
                             out.write(buffer, 0, read)
                             digest.update(buffer, 0, read)
                             totalRead += read
 
                             val now = System.currentTimeMillis()
-                            if (now - lastEmit >= 120L) {
-                                lastEmit = now
-                                val elapsedSec = ((now - startedAt).coerceAtLeast(50L)) / 1000.0
-                                onProgress(totalRead, maxOf(expectedTotal, totalRead), (totalRead / elapsedSec).toLong())
+                            val deltaMs = now - lastEmitAt
+                            if (deltaMs >= PROGRESS_INTERVAL_MS) {
+                                val deltaBytes = totalRead - lastEmitBytes
+                                val instSpeed = (deltaBytes * 1000.0) / deltaMs
+                                smoothedSpeed = if (smoothedSpeed == 0.0) instSpeed else smoothedSpeed * 0.4 + instSpeed * 0.6
+                                lastEmitAt = now
+                                lastEmitBytes = totalRead
+                                onProgress(totalRead, maxOf(expectedTotal, totalRead), smoothedSpeed.toLong())
                             }
                         }
                         out.flush()
@@ -379,5 +433,11 @@ class LanDropClient {
             runCatching { target.abort() }
             throw e
         }
+    }
+
+    companion object {
+        private const val TRANSFER_CHUNK_SIZE = 256 * 1024 // 256 KB network read/write chunk
+        private const val IO_BUFFER_SIZE = 512 * 1024      // 512 KB disk/FUSE buffer
+        private const val PROGRESS_INTERVAL_MS = 250L      // 4 Hz UI progress updates
     }
 }

@@ -395,7 +395,7 @@ function renderStream(scrollToBottom = false) {
           : '';
 
       return `
-        <div class="entry-row ${item.direction}">
+        <div class="entry-row ${item.direction}" data-transfer-key="${escapeHtml(item.key)}">
           <div class="entry-meta">
             <span>${escapeHtml(who)}</span>
             <span>·</span>
@@ -407,13 +407,13 @@ function renderStream(scrollToBottom = false) {
               <div class="file-card-info">
                 <div class="file-card-name" title="${escapeHtml(item.fileName)}">${escapeHtml(item.fileName)}</div>
                 <div class="file-card-sub">
-                  <span>${item.live ? `${formatBytes(item.bytesTransferred)} / ${formatBytes(item.size)}` : formatBytes(item.size)}</span>
+                  <span data-prog-bytes>${item.live ? `${formatBytes(item.bytesTransferred)} / ${formatBytes(item.size)}` : formatBytes(item.size)}</span>
                 </div>
               </div>
             </div>
-            ${!isDone ? `<div class="progress-bar"><div class="progress-bar-fill ${fillClass}" style="width:${item.percent}%"></div></div>` : ''}
+            ${!isDone ? `<div class="progress-bar"><div class="progress-bar-fill ${fillClass}" data-prog-bar style="width:${item.percent}%"></div></div>` : ''}
             <div class="file-card-footer">
-              ${statusHtml}
+              <span data-prog-status>${statusHtml}</span>
               ${actionButtons}
             </div>
           </div>
@@ -768,12 +768,28 @@ function wireServerEvents() {
       case 'transfer-progress': {
         const key = `${data.transferId}:${data.fileId}`;
         const prev = state.activeTransfers.get(key) || { timestamp: Date.now() };
-        state.activeTransfers.set(key, {
+        const updated = {
           ...prev,
           ...data,
           status: 'transferring',
-        });
-        renderStream(false);
+        };
+        state.activeTransfers.set(key, updated);
+
+        const card = $('streamInner').querySelector(`[data-transfer-key="${CSS.escape(key)}"]`);
+        if (card) {
+          const bar = card.querySelector('[data-prog-bar]');
+          const bytesEl = card.querySelector('[data-prog-bytes]');
+          const statusEl = card.querySelector('[data-prog-status]');
+          if (bar) bar.style.width = `${updated.percent || 0}%`;
+          if (bytesEl) {
+            bytesEl.textContent = `${formatBytes(updated.bytesTransferred)} / ${formatBytes(updated.totalBytes || updated.size || 0)}`;
+          }
+          if (statusEl) {
+            statusEl.innerHTML = `<span class="status-tag busy">${updated.percent || 0}% · ${formatBytes(updated.speedBps || 0)}/s</span>`;
+          }
+        } else {
+          renderStream(false);
+        }
         break;
       }
       case 'file-complete': {

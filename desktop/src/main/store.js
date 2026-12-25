@@ -104,8 +104,12 @@ class DataStore {
   touchDevice(deviceId) {
     const dev = this.data.pairedDevices[deviceId];
     if (dev) {
-      dev.lastSeenAt = Date.now();
-      this.save();
+      const now = Date.now();
+      const shouldPersist = !dev.lastSeenAt || now - dev.lastSeenAt > 30000;
+      dev.lastSeenAt = now;
+      if (shouldPersist) {
+        this.save();
+      }
     }
   }
 

@@ -1,6 +1,6 @@
 {
   "name": "landrop-desktop",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "LanDrop 局域网快传 - 跨平台电脑端应用 (Windows / macOS / Linux)",
   "main": "src/main/index.js",
   "scripts": {
