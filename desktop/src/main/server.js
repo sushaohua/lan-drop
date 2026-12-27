@@ -256,10 +256,26 @@ class LanDropServer extends EventEmitter {
     };
   }
 
+  getPairingUrl(payload) {
+    const p = payload || this.getPairingPayload();
+    const params = new URLSearchParams({
+      app: p.app,
+      v: String(p.v),
+      host: p.host,
+      hosts: (p.hosts || [p.host]).join(','),
+      port: String(p.port),
+      pairToken: p.pairToken,
+      deviceId: p.deviceId,
+      deviceName: p.deviceName,
+    });
+    return `http://${p.host}:${p.port}/m?${params.toString()}`;
+  }
+
   async getPairingQrDataUrl(overrideHost) {
     const payload = this.getPairingPayload(overrideHost);
     const json = JSON.stringify(payload);
-    const dataUrl = await QRCode.toDataURL(json, {
+    const qrUrl = this.getPairingUrl(payload);
+    const dataUrl = await QRCode.toDataURL(qrUrl, {
       errorCorrectionLevel: 'M',
       margin: 2,
       width: 280,
@@ -268,7 +284,7 @@ class LanDropServer extends EventEmitter {
         light: '#ffffff',
       },
     });
-    return { payload, raw: json, dataUrl };
+    return { payload, raw: qrUrl, rawJson: json, url: qrUrl, dataUrl };
   }
 
   _extractAuthToken(req, parsedUrl) {
@@ -747,10 +763,43 @@ class LanDropServer extends EventEmitter {
     return removed;
   }
 
+  _serveMobileWebAsset(res, fileName, contentType) {
+    const assetPath = path.join(__dirname, '..', 'mobile-web', fileName);
+    if (!fs.existsSync(assetPath)) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    const content = fs.readFileSync(assetPath);
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Content-Length': content.length,
+      'Cache-Control': 'no-store',
+    });
+    res.end(content);
+  }
+
   async _handleHttp(req, res) {
     const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const pathname = parsedUrl.pathname;
     const method = req.method.toUpperCase();
+
+    // Built-in mobile / iOS Safari PWA routes
+    if (method === 'GET' && (pathname === '/' || pathname === '/m' || pathname === '/m/')) {
+      return this._serveMobileWebAsset(res, 'index.html', 'text/html; charset=utf-8');
+    }
+    if (method === 'GET' && pathname === '/m/styles.css') {
+      return this._serveMobileWebAsset(res, 'styles.css', 'text/css; charset=utf-8');
+    }
+    if (method === 'GET' && pathname === '/m/app.js') {
+      return this._serveMobileWebAsset(res, 'app.js', 'application/javascript; charset=utf-8');
+    }
+    if (method === 'GET' && pathname === '/m/manifest.json') {
+      return this._serveMobileWebAsset(res, 'manifest.json', 'application/manifest+json; charset=utf-8');
+    }
+    if (method === 'GET' && pathname === '/m/icon.svg') {
+      return this._serveMobileWebAsset(res, 'icon.svg', 'image/svg+xml');
+    }
 
     // Unauthenticated health probe for QR host fallback testing
     if (method === 'GET' && pathname === '/api/health') {

@@ -1,0 +1,15 @@
+{
+  "name": "LanDrop 局域网快传",
+  "short_name": "LanDrop",
+  "start_url": "/m",
+  "display": "standalone",
+  "background_color": "#f3f5f8",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/m/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

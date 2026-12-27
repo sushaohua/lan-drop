@@ -71,11 +71,20 @@ test('LanDropServer end-to-end pairing, bidirectional file transfer, SHA-256 ver
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   });
 
-  // 1. QR code generation & invalid token rejection
+  // 1. QR code generation (Universal URL) & built-in mobile web PWA routes
   const qr = await server.getPairingQrDataUrl('127.0.0.1');
   assert.ok(qr.dataUrl.startsWith('data:image/png;base64,'));
   assert.equal(qr.payload.app, 'LanDrop');
   assert.equal(qr.payload.port, info.port);
+  assert.ok(qr.url.startsWith(`http://127.0.0.1:${info.port}/m?`));
+  assert.ok(qr.url.includes(`pairToken=${qr.payload.pairToken}`));
+
+  const mobileHtmlRes = await fetch(`${baseUrl}/m`);
+  assert.equal(mobileHtmlRes.status, 200);
+  const mobileHtml = await mobileHtmlRes.text();
+  assert.ok(mobileHtml.includes('/m/app.js'));
+  const mobileJsRes = await fetch(`${baseUrl}/m/app.js`);
+  assert.equal(mobileJsRes.status, 200);
 
   const badPairRes = await fetch(`${baseUrl}/api/pair`, {
     method: 'POST',

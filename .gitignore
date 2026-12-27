@@ -10,6 +10,10 @@ android/app/build/
 android/.idea/
 *.iml
 
+# iOS
+ios/build/
+ios/*.xcodeproj/
+
 # OS
 .DS_Store
 Thumbs.db

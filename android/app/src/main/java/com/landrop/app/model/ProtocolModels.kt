@@ -2,6 +2,8 @@ package com.landrop.app.model
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URI
+import java.net.URLDecoder
 
 data class QrPairingPayload(
     val app: String,
@@ -27,8 +29,58 @@ data class QrPairingPayload(
 
     companion object {
         fun parse(raw: String): QrPairingPayload? {
+            val trimmed = raw.trim()
+            if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+                return parseUrl(trimmed)
+            }
+            return parseJson(trimmed)
+        }
+
+        private fun parseUrl(rawUrl: String): QrPairingPayload? {
             return try {
-                val obj = JSONObject(raw.trim())
+                val uri = URI(rawUrl)
+                val query = uri.rawQuery ?: return null
+                val params = mutableMapOf<String, String>()
+                for (pair in query.split("&")) {
+                    val idx = pair.indexOf('=')
+                    if (idx <= 0) continue
+                    val k = URLDecoder.decode(pair.substring(0, idx), "UTF-8")
+                    val v = URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+                    params[k] = v
+                }
+                val app = params["app"].orEmpty()
+                if (app != "LanDrop") return null
+                val host = params["host"]?.takeIf { it.isNotBlank() } ?: uri.host.orEmpty()
+                val port = params["port"]?.toIntOrNull() ?: uri.port
+                val pairToken = params["pairToken"].orEmpty().trim()
+                if (host.isBlank() || port <= 0 || pairToken.isBlank()) return null
+
+                val hosts = params["hosts"]
+                    ?.split(",")
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.toMutableList()
+                    ?: mutableListOf()
+                if (host !in hosts) hosts.add(0, host)
+
+                QrPairingPayload(
+                    app = app,
+                    version = params["v"]?.toIntOrNull() ?: 1,
+                    host = host,
+                    hosts = hosts,
+                    port = port,
+                    pairToken = pairToken,
+                    deviceId = params["deviceId"].orEmpty(),
+                    deviceName = params["deviceName"]?.takeIf { it.isNotBlank() } ?: "电脑端"
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private fun parseJson(raw: String): QrPairingPayload? {
+            return try {
+                val obj = JSONObject(raw)
                 val app = obj.optString("app", "")
                 if (app != "LanDrop") return null
                 val host = obj.optString("host", "").trim()

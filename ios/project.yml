@@ -1,0 +1,43 @@
+name: LanDrop
+options:
+  bundleIdPrefix: com.landrop
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.2.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  LanDrop:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: LanDrop
+    info:
+      path: LanDrop/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.landrop.ios
+        PRODUCT_NAME: LanDrop
+        INFOPLIST_FILE: LanDrop/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+
+  LanDropTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: LanDropTests
+    dependencies:
+      - target: LanDrop
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.landrop.ios.tests
+        GENERATE_INFOPLIST_FILE: YES

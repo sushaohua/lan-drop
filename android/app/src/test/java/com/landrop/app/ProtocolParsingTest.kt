@@ -41,6 +41,18 @@ class ProtocolParsingTest {
     }
 
     @Test
+    fun parseUniversalQrUrl_extractsHostFallbackListAndToken() {
+        val url = "http://192.168.12.182:52525/m?app=LanDrop&v=1&host=192.168.12.182&hosts=192.168.12.182%2C10.0.0.5&port=52525&pairToken=tok999&deviceId=mac-1&deviceName=My+MacBook"
+        val parsed = QrPairingPayload.parse(url)
+        assertNotNull(parsed)
+        assertEquals("192.168.12.182", parsed!!.host)
+        assertEquals(listOf("192.168.12.182", "10.0.0.5"), parsed.candidateHosts())
+        assertEquals(52525, parsed.port)
+        assertEquals("tok999", parsed.pairToken)
+        assertEquals("My MacBook", parsed.deviceName)
+    }
+
+    @Test
     fun parseInvalidQrPayload_returnsNull() {
         assertNull(QrPairingPayload.parse("https://example.com"))
         assertNull(QrPairingPayload.parse("""{"app":"Other","host":"192.168.1.1","port":80,"pairToken":"x"}"""))
